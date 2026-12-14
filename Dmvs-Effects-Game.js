@@ -7397,16 +7397,14 @@ local gameOrigins = {
     RedJelly = "redjellyeffect",
 }
 
-local gameAnimations = {
-    BlueJelly = "JellyAnim",
-    GreenJelly = "JellyAnim",
-    PurpleJelly = "JellyAnim",
-    RedJelly = "JellyAnim",
-    UFOEffect = "UFODeath",
-    VenomEffect = "VenomDeath",
+local localOnly = {
+    Frostbite = true,
 }
 
 local function findGameEffect(name)
+    if localOnly[name] then
+        return nil
+    end
     local skins = ReplicatedStorage:FindFirstChild("ReplicatedSkins") or ReplicatedStorage:WaitForChild("ReplicatedSkins", 2)
     local effects = skins and (skins:FindFirstChild("Effects") or skins:WaitForChild("Effects", 2))
     local found = effects and effects:FindFirstChild(name)
@@ -7442,6 +7440,53 @@ local function resolveOrigin(name, root)
     return effectOrigins[name] or CFrame.new()
 end
 
+local function ensureAnimator(model)
+    local controller = model:FindFirstChildWhichIsA("AnimationController", true) or model:FindFirstChildWhichIsA("Humanoid", true)
+    if not controller then
+        controller = Instance.new("AnimationController")
+        controller.Name = "AnimationController"
+        controller.Parent = model
+    end
+    local animator = controller:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = controller
+    end
+    return animator
+end
+
+local function prepareAnimations(root)
+    local animations = {}
+    for _, object in ipairs(root:GetDescendants()) do
+        if object:IsA("Animation") and object.AnimationId ~= "" and not string.find(object.Name, "PlayerDeath", 1, true) then
+            animations[#animations + 1] = object
+        end
+    end
+    if #animations == 0 then
+        return
+    end
+    local fallbackModel
+    for _, child in ipairs(root:GetDescendants()) do
+        if child:IsA("AnimationController") then
+            fallbackModel = child:FindFirstAncestorWhichIsA("Model")
+            break
+        end
+    end
+    if not fallbackModel then
+        fallbackModel = root:FindFirstChildWhichIsA("Model")
+    end
+    for _, animation in ipairs(animations) do
+        animation:SetAttribute("DMVS_AutoPlay", true)
+        local model = animation:FindFirstAncestorWhichIsA("Model")
+        if (not model or model == root) and fallbackModel then
+            model = fallbackModel
+        end
+        if model then
+            ensureAnimator(model)
+        end
+    end
+end
+
 local function adaptGameEffect(name, source)
     local root = source:Clone()
     local descendants = root:GetDescendants()
@@ -7461,13 +7506,7 @@ local function adaptGameEffect(name, source)
     elseif name == "UFOEffect" or name == "VenomEffect" then
         root:SetAttribute("DMVS_EffectType", "Cinematic")
     end
-    local animationName = gameAnimations[name]
-    if animationName then
-        local animation = root:FindFirstChild(animationName, true)
-        if animation and animation:IsA("Animation") then
-            animation:SetAttribute("DMVS_AutoPlay", true)
-        end
-    end
+    prepareAnimations(root)
     root:SetAttribute("DMVS_Source", "Game")
     return root
 end
